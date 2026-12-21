@@ -1,0 +1,355 @@
+import { GIFTS, HOUSES_AND_VILLAGERS } from './config.js';
+import { PHASES } from './state.js';
+
+const VILLAGER_MAP = new Map(
+  HOUSES_AND_VILLAGERS.flatMap((h) =>
+    h.villagers.map((v) => [
+      v.id,
+      { ...v, houseName: h.houseName },
+    ])
+  )
+);
+
+const GIFT_MAP = new Map(GIFTS.map((g) => [g.id, g]));
+
+const DOOR_MESSAGES = [
+  'Tap the doors 3 times to enter',
+  'Knock 1 of 3. Warm light glows behind the door.',
+  'Knock 2 of 3. The latch begins to turn.',
+  'Welcome to the Christmas Eve Village.',
+];
+
+export function createUI({ store, world, audio }) {
+  // Door overlay elements
+  const doorOverlay = document.getElementById('door-overlay');
+  const doorStage = document.getElementById('door-stage');
+  const doorPrompt = document.getElementById('door-prompt');
+  const doorDots = Array.from(document.querySelectorAll('.door-dot'));
+  const doorSparkles = document.getElementById('door-sparkles');
+
+  // HUD elements
+  const hud = document.getElementById('hud');
+  const giftProgressText = document.getElementById('gift-progress-text');
+  const giftProgressPill = document.getElementById('gift-progress-pill');
+  const btnSound = document.getElementById('btn-sound');
+  const btnFaceTree = document.getElementById('btn-face-tree');
+  const controlsHint = document.getElementById('controls-hint');
+  const actionPill = document.getElementById('nearby-action-pill');
+  const actionPillText = document.getElementById('nearby-action-text');
+  const btnHitRoss = document.getElementById('btn-hit-ross');
+  const rossHitToast = document.getElementById('ross-hit-toast');
+
+  // Joystick elements
+  const joystickZone = document.getElementById('joystick-zone');
+  const joystickKnob = document.getElementById('joystick-knob');
+
+  // Villager dialogue elements
+  const dialogueOverlay = document.getElementById('dialogue-overlay');
+  const dialogueName = document.getElementById('dialogue-name');
+  const dialogueRole = document.getElementById('dialogue-role');
+  const dialogueGreeting = document.getElementById('dialogue-greeting');
+  const dialogueHint = document.getElementById('dialogue-hint');
+  const btnDialogueTree = document.getElementById('btn-dialogue-tree');
+  const btnDialogueClose = document.getElementById('btn-dialogue-close');
+
+  // Gift modal elements
+  const giftOverlay = document.getElementById('gift-overlay');
+  const giftCard = document.getElementById('gift-card');
+  const giftRibbonAccent = document.getElementById('gift-ribbon-accent');
+  const giftTag = document.getElementById('gift-tag');
+  const giftTitle = document.getElementById('gift-title');
+  const giftBody = document.getElementById('gift-body');
+  const giftFooter = document.getElementById('gift-footer');
+  const btnGiftClose = document.getElementById('btn-gift-close');
+
+  let doorFinishTimer = null;
+  let hintHideTimer = null;
+  let rossToastTimer = null;
+
+  // ---------------------------------------------------------------------------
+  // Locked Double Doors Interaction
+  // ---------------------------------------------------------------------------
+  function spawnDoorSparkles(count = 10) {
+    if (!doorSparkles) return;
+    for (let i = 0; i < count; i++) {
+      const spark = document.createElement('span');
+      spark.className = 'door-spark';
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 42 + Math.random() * 95;
+      spark.style.setProperty('--tx', `${Math.cos(angle) * dist}px`);
+      spark.style.setProperty('--ty', `${Math.sin(angle) * dist - 20}px`);
+      spark.style.animationDelay = `${Math.random() * 80}ms`;
+      doorSparkles.appendChild(spark);
+      window.setTimeout(() => spark.remove(), 750);
+    }
+  }
+
+  function handleDoorTap() {
+    if (store.getState().phase !== PHASES.LOCKED_DOOR) return;
+    audio.unlock();
+    store.dispatch({ type: 'TAP_DOOR' });
+  }
+
+  doorOverlay.addEventListener('click', handleDoorTap);
+  doorOverlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleDoorTap();
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // HUD Controls & Contextual Action Pill
+  // ---------------------------------------------------------------------------
+  btnSound.addEventListener('click', () => {
+    audio.unlock();
+    store.dispatch({ type: 'TOGGLE_SOUND' });
+  });
+
+  btnFaceTree.addEventListener('click', () => {
+    world.focusTree();
+  });
+
+  actionPill.addEventListener('click', () => {
+    const { nearbyTarget } = store.getState();
+    if (nearbyTarget) {
+      world.interactWith(nearbyTarget);
+    }
+  });
+
+  btnHitRoss.addEventListener('click', () => {
+    audio.unlock();
+    const quip = world.hitRoss();
+    if (!quip) return;
+    audio.playBatHit();
+    rossHitToast.textContent = quip;
+    rossHitToast.classList.add('is-visible');
+    if (rossToastTimer) window.clearTimeout(rossToastTimer);
+    rossToastTimer = window.setTimeout(() => {
+      rossHitToast.classList.remove('is-visible');
+    }, 2200);
+  });
+
+  // Villager Dialogue buttons
+  btnDialogueTree.addEventListener('click', () => {
+    store.dispatch({ type: 'CLOSE_OVERLAY' });
+    world.focusTree();
+  });
+
+  btnDialogueClose.addEventListener('click', () => {
+    store.dispatch({ type: 'CLOSE_OVERLAY' });
+  });
+
+  dialogueOverlay.addEventListener('click', (e) => {
+    if (e.target === dialogueOverlay) {
+      store.dispatch({ type: 'CLOSE_OVERLAY' });
+    }
+  });
+
+  // Gift Modal buttons
+  btnGiftClose.addEventListener('click', () => {
+    store.dispatch({ type: 'CLOSE_OVERLAY' });
+  });
+
+  giftOverlay.addEventListener('click', (e) => {
+    if (e.target === giftOverlay) {
+      store.dispatch({ type: 'CLOSE_OVERLAY' });
+    }
+  });
+
+  // Keyboard Escape closes active overlay
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const { phase } = store.getState();
+      if (phase === PHASES.DIALOGUE || phase === PHASES.GIFT_OPEN) {
+        store.dispatch({ type: 'CLOSE_OVERLAY' });
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Mobile Virtual Thumb Joystick
+  // ---------------------------------------------------------------------------
+  let joyPointerId = null;
+  let joyCenterX = 0;
+  let joyCenterY = 0;
+  const JOY_MAX_RADIUS = 38;
+
+  function resetJoystick() {
+    joyPointerId = null;
+    joystickKnob.style.transform = 'translate3d(0, 0, 0)';
+    joystickZone.classList.remove('is-active');
+    world.setMoveInput(0, 0);
+  }
+
+  joystickZone.addEventListener('pointerdown', (e) => {
+    if (store.getState().phase !== PHASES.EXPLORING) return;
+    e.stopPropagation();
+    joyPointerId = e.pointerId;
+    joystickZone.setPointerCapture(e.pointerId);
+    const rect = joystickZone.getBoundingClientRect();
+    joyCenterX = rect.left + rect.width / 2;
+    joyCenterY = rect.top + rect.height / 2;
+    joystickZone.classList.add('is-active');
+    updateJoystick(e.clientX, e.clientY);
+  });
+
+  joystickZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    e.stopPropagation();
+    updateJoystick(e.clientX, e.clientY);
+  });
+
+  joystickZone.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    e.stopPropagation();
+    resetJoystick();
+  });
+
+  joystickZone.addEventListener('pointercancel', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    resetJoystick();
+  });
+
+  function updateJoystick(clientX, clientY) {
+    let dx = clientX - joyCenterX;
+    let dy = clientY - joyCenterY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > JOY_MAX_RADIUS) {
+      dx = (dx / dist) * JOY_MAX_RADIUS;
+      dy = (dy / dist) * JOY_MAX_RADIUS;
+    }
+    joystickKnob.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+    world.setMoveInput(dx / JOY_MAX_RADIUS, dy / JOY_MAX_RADIUS);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Render UI from Store State
+  // ---------------------------------------------------------------------------
+  function render(state, event) {
+    // 1. Locked Doors & Opening Transition
+    doorOverlay.dataset.taps = String(state.doorTaps);
+    doorPrompt.textContent = DOOR_MESSAGES[state.doorTaps] || DOOR_MESSAGES[0];
+    doorDots.forEach((dot, idx) => {
+      dot.classList.toggle('is-lit', idx < state.doorTaps);
+    });
+
+    if (event?.type === 'TAP_DOOR') {
+      if (event.unlocked) {
+        audio.playDoorOpen();
+        spawnDoorSparkles(22);
+        doorOverlay.classList.add('is-opening');
+        doorOverlay.setAttribute('aria-hidden', 'true');
+        if (doorFinishTimer) window.clearTimeout(doorFinishTimer);
+        doorFinishTimer = window.setTimeout(() => {
+          store.dispatch({ type: 'FINISH_DOOR_OPEN' });
+        }, 1180);
+      } else {
+        audio.playKnock(event.tapIndex);
+        spawnDoorSparkles(10);
+        doorStage.classList.remove('is-shaking');
+        // Force reflow so rapid consecutive taps retrigger shake cleanly
+        void doorStage.offsetWidth;
+        doorStage.classList.add('is-shaking');
+      }
+    }
+
+    if (event?.type === 'FINISH_DOOR_OPEN') {
+      doorOverlay.classList.add('is-gone');
+      if (state.soundEnabled) {
+        audio.startAmbience();
+      }
+      if (hintHideTimer) window.clearTimeout(hintHideTimer);
+      hintHideTimer = window.setTimeout(() => {
+        controlsHint.classList.add('is-subtle');
+      }, 6500);
+    }
+
+    // 2. HUD visibility
+    const showHud =
+      state.phase === PHASES.EXPLORING ||
+      state.phase === PHASES.DIALOGUE ||
+      state.phase === PHASES.GIFT_OPEN;
+    hud.classList.toggle('is-visible', showHud);
+
+    // Gift progress counter
+    const openedCount = state.openedGiftIds.size;
+    const totalGifts = GIFTS.length;
+    giftProgressText.textContent = `${openedCount} / ${totalGifts} Gifts Opened`;
+    giftProgressPill.classList.toggle('is-complete', openedCount >= totalGifts);
+
+    // Sound toggle state
+    btnSound.setAttribute('aria-pressed', String(state.soundEnabled));
+    btnSound.classList.toggle('is-muted', !state.soundEnabled);
+    btnSound.querySelector('.hud-btn-label').textContent = state.soundEnabled
+      ? 'Sound On'
+      : 'Muted';
+    if (event?.type === 'TOGGLE_SOUND') {
+      audio.setEnabled(state.soundEnabled);
+    }
+
+    // Nearby contextual action pill + Ross bat button
+    const showActionPill =
+      state.phase === PHASES.EXPLORING && Boolean(state.nearbyTarget);
+    actionPill.classList.toggle('is-visible', showActionPill);
+    if (state.nearbyTarget) {
+      actionPillText.textContent = state.nearbyTarget.label;
+    }
+    const showHitRoss =
+      showActionPill && state.nearbyTarget?.id === 'villager-ross';
+    btnHitRoss.classList.toggle('is-visible', showHitRoss);
+
+    // 3. Villager Dialogue Card
+    const isDialogue = state.phase === PHASES.DIALOGUE && Boolean(state.activeVillagerId);
+    dialogueOverlay.classList.toggle('is-open', isDialogue);
+    dialogueOverlay.setAttribute('aria-hidden', String(!isDialogue));
+    if (isDialogue) {
+      const villager = VILLAGER_MAP.get(state.activeVillagerId);
+      if (villager) {
+        dialogueName.textContent = villager.name;
+        dialogueRole.textContent = `${villager.role} · ${villager.houseName}`;
+        dialogueGreeting.textContent = villager.greeting;
+        dialogueHint.textContent = villager.treeHint;
+      }
+      if (event?.type === 'TALK_VILLAGER') {
+        audio.playVillagerChime();
+      }
+    }
+
+    // 4. Gift Note Modal
+    const isGiftOpen = state.phase === PHASES.GIFT_OPEN && Boolean(state.activeGiftId);
+    giftOverlay.classList.toggle('is-open', isGiftOpen);
+    giftOverlay.setAttribute('aria-hidden', String(!isGiftOpen));
+    if (isGiftOpen) {
+      const gift = GIFT_MAP.get(state.activeGiftId);
+      if (gift) {
+        giftRibbonAccent.style.backgroundColor = gift.accentHex;
+        giftCard.style.setProperty('--gift-accent', gift.accentHex);
+        giftTag.textContent = gift.noteTag;
+        giftTitle.textContent = gift.noteTitle;
+        giftBody.textContent = gift.noteBody;
+        giftFooter.textContent = gift.noteFooter;
+      }
+      if (event?.type === 'OPEN_GIFT') {
+        audio.playGiftOpen();
+      }
+    }
+
+    // Reset joystick if leaving EXPLORING phase
+    if (state.phase !== PHASES.EXPLORING && joyPointerId !== null) {
+      resetJoystick();
+    }
+  }
+
+  const unsubscribe = store.subscribe(render);
+  render(store.getState(), null);
+
+  return {
+    dispose() {
+      unsubscribe();
+      if (doorFinishTimer) window.clearTimeout(doorFinishTimer);
+      if (hintHideTimer) window.clearTimeout(hintHideTimer);
+      if (rossToastTimer) window.clearTimeout(rossToastTimer);
+    },
+  };
+}

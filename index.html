@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#2d1e42" />
+    <title>Christmas Eve Village · Friends Edition</title>
+    <link rel="stylesheet" href="./css/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./vendor/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <!-- Live 3D Snowy Christmas Eve Village Canvas -->
+    <canvas id="village-canvas" aria-label="Interactive 3D Christmas Eve Village"></canvas>
+
+    <!-- Locked Ornate Double Doors Entry Overlay -->
+    <div
+      id="door-overlay"
+      class="door-overlay"
+      data-taps="0"
+      role="button"
+      tabindex="0"
+      aria-label="Locked double doors. Tap 3 times to enter the Christmas Eve Village."
+    >
+      <div id="door-stage" class="door-stage">
+        <div class="door-frame"></div>
+        <div class="door-seam-glow"></div>
+
+        <div class="door-leaf door-leaf-left">
+          <div class="door-panel door-panel-top">
+            <div class="door-wreath"></div>
+          </div>
+          <div class="door-panel door-panel-bottom">
+            <div class="door-knocker"></div>
+          </div>
+        </div>
+
+        <div class="door-leaf door-leaf-right">
+          <div class="door-panel door-panel-top">
+            <div class="door-wreath"></div>
+          </div>
+          <div class="door-panel door-panel-bottom">
+            <div class="door-knocker"></div>
+          </div>
+        </div>
+
+        <div class="door-lock-medallion" aria-hidden="true">
+          <div class="friends-peephole-frame">
+            <div class="lock-keyhole"></div>
+          </div>
+        </div>
+
+        <div id="door-sparkles" class="door-sparkles" aria-hidden="true"></div>
+      </div>
+
+      <div class="door-ui">
+        <p class="door-eyebrow friends-dots-title" aria-label="Christmas Eve">
+          C<span class="f-dot f-red"></span>H<span class="f-dot f-yellow"></span>R<span class="f-dot f-blue"></span>I<span class="f-dot f-red"></span>S<span class="f-dot f-yellow"></span>T<span class="f-dot f-blue"></span>M<span class="f-dot f-red"></span>A<span class="f-dot f-yellow"></span>S&nbsp;&nbsp;E<span class="f-dot f-blue"></span>V<span class="f-dot f-red"></span>E
+        </p>
+        <h1 class="door-title">The One on Christmas Eve</h1>
+        <p id="door-prompt" class="door-prompt">Tap the doors 3 times to enter</p>
+        <div class="door-dots" aria-hidden="true">
+          <span class="door-dot"></span>
+          <span class="door-dot"></span>
+          <span class="door-dot"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Exploration HUD -->
+    <div id="hud" class="hud">
+      <div class="hud-top">
+        <div id="gift-progress-pill" class="hud-pill" aria-live="polite">
+          <span aria-hidden="true">🎁</span>
+          <span id="gift-progress-text">0 / 5 Gifts Opened</span>
+        </div>
+
+        <div class="hud-actions">
+          <button
+            id="btn-face-tree"
+            class="hud-btn"
+            type="button"
+            title="Look toward the Christmas tree"
+            aria-label="Look toward the Christmas tree"
+          >
+            <span aria-hidden="true">🎄</span>
+            <span class="hud-btn-label">Tree</span>
+          </button>
+
+          <button
+            id="btn-sound"
+            class="hud-btn"
+            type="button"
+            aria-pressed="true"
+            title="Toggle sound"
+            aria-label="Toggle sound"
+          >
+            <span aria-hidden="true">🔔</span>
+            <span class="hud-btn-label">Sound On</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="controls-hint" class="controls-hint">
+        Walk with WASD / Joystick · Drag to look · Tap villagers &amp; gifts
+      </div>
+
+      <div id="ross-hit-toast" class="ross-hit-toast" role="status" aria-live="polite"></div>
+
+      <div class="nearby-actions-bar">
+        <button id="nearby-action-pill" class="nearby-action-pill" type="button">
+          <span aria-hidden="true">✨</span>
+          <span id="nearby-action-text">Interact</span>
+        </button>
+        <button id="btn-hit-ross" class="nearby-action-pill hit-ross-btn" type="button">
+          <span aria-hidden="true">🏏</span>
+          <span>Hit Ross with Bat</span>
+        </button>
+      </div>
+
+      <div
+        id="joystick-zone"
+        class="joystick-zone"
+        aria-label="Movement joystick"
+        role="application"
+      >
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+    </div>
+
+    <!-- Villager Dialogue Overlay -->
+    <div
+      id="dialogue-overlay"
+      class="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-hidden="true"
+      aria-labelledby="dialogue-name"
+    >
+      <div class="dialogue-card">
+        <div class="dialogue-header">
+          <h2 id="dialogue-name" class="dialogue-name">Villager</h2>
+          <span id="dialogue-role" class="dialogue-role">Resident</span>
+        </div>
+        <p id="dialogue-greeting" class="dialogue-greeting"></p>
+        <p id="dialogue-hint" class="dialogue-hint"></p>
+        <div class="modal-actions">
+          <button id="btn-dialogue-tree" class="btn-secondary" type="button">
+            Face the Tree
+          </button>
+          <button id="btn-dialogue-close" class="btn-primary" type="button">
+            Keep Exploring
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Gift Note Modal -->
+    <div
+      id="gift-overlay"
+      class="modal-overlay gift-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-hidden="true"
+      aria-labelledby="gift-title"
+    >
+      <div id="gift-card" class="gift-card">
+        <div id="gift-ribbon-accent" class="gift-ribbon-accent"></div>
+        <div class="gift-card-inner">
+          <p id="gift-tag" class="gift-tag"></p>
+          <h2 id="gift-title" class="gift-title"></h2>
+          <p id="gift-body" class="gift-body"></p>
+          <p id="gift-footer" class="gift-footer"></p>
+          <button id="btn-gift-close" class="btn-primary" type="button">
+            Close &amp; Keep Exploring
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
