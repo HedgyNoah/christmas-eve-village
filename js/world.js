@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -12,10 +13,15 @@ import { buildTree, buildLamp, buildCouch, buildPine, buildArch } from './clay/p
 import { CHARACTERS } from './clay/characters.js';
 import { bakeStatic, instanceBaked } from './clay/bake.js';
 import { setDetail } from './clay/kit.js';
+import { poseVillager, VILLAGER_STYLE } from './villager-pose.js';
 
 const TREE_SCALE = 1.65;
 const HOUSE_SCALE = 1.12;
 const VILLAGER_SCALE = 0.9;
+const VILLAGER_HEIGHT = 2.22;
+const WAVE_SECONDS = 2.6;
+const SIP_SECONDS = 2.6;
+const ROSS_FALL_SECONDS = 3.6;
 const HOUSE_MODEL = {
   'yellow-frame': 'apt20',
   'central-perk': 'coffeehouse',
@@ -279,6 +285,7 @@ export function createVillageWorld({ canvas, store, audio }) {
   // Collections for animation & interaction
   const interactiveMeshes = [];
   const giftEntries = new Map();
+  const villagerLoader = new GLTFLoader();
   const villagerEntries = new Map();
   const colliders = [
     { x: 0, z: 0, r: WORLD_CONFIG.treeCollisionRadius },
@@ -796,20 +803,22 @@ export function createVillageWorld({ canvas, store, audio }) {
 
     const root = new THREE.Group();
     root.position.set(vx, 0, vz);
+    // Yaw first, then tip over around the villager's own x axis when Ross falls.
+    root.rotation.order = 'YXZ';
     root.rotation.y = house.rotationY;
 
-    const body = CHARACTERS[v.id.replace('villager-', '')]();
+    const character = v.id.replace('villager-', '');
+    const body = CHARACTERS[character]();
     body.scale.setScalar(VILLAGER_SCALE);
     const waveArm = body.userData.waveArm;
     bakeStatic(body);
     root.add(body);
-    const topY = new THREE.Box3().setFromObject(body).max.y;
+    const topY = VILLAGER_HEIGHT;
 
     // Cartoon dizzy stars ring for Ross when bonked with the bat
     let dizzyStars = null;
     if (v.id === 'villager-ross') {
       dizzyStars = new THREE.Group();
-      dizzyStars.position.y = topY + 0.05;
       dizzyStars.visible = false;
       const starMat = new THREE.MeshStandardMaterial({
         color: 0xffe45e,
@@ -823,7 +832,7 @@ export function createVillageWorld({ canvas, store, audio }) {
         st.position.set(Math.cos(angle) * 0.44, 0, Math.sin(angle) * 0.44);
         dizzyStars.add(st);
       }
-      root.add(dizzyStars);
+      scene.add(dizzyStars);
     }
 
     // Subtle floating golden conversation diamond above villager
@@ -861,9 +870,38 @@ export function createVillageWorld({ canvas, store, audio }) {
       beacon,
       dizzyStars,
       hitTimer: 0,
+      fallYaw: house.rotationY,
       position: new THREE.Vector3(vx, 0, vz),
       phaseOffset: Math.random() * Math.PI * 2,
     });
+
+    const url = new URL(`../assets/models/${character}.glb`, import.meta.url);
+    villagerLoader.loadAsync(url.href).then(({ scene: model }) => {
+      const bounds = new THREE.Box3().setFromObject(model);
+      const scale = topY / (bounds.max.y - bounds.min.y);
+      model.scale.setScalar(scale);
+      model.position.y = -bounds.min.y * scale;
+      model.traverse(child => {
+        if (!child.isMesh) return;
+        child.geometry.computeTangents();
+        child.castShadow = child.receiveShadow = true;
+        child.material.emissiveMap = child.material.map;
+        child.material.emissive.setScalar(0.22);
+      });
+      const skin = model.getObjectByProperty('isSkinnedMesh', true);
+      const entry = villagerEntries.get(v.id);
+      if (skin) {
+        const bone = name => skin.skeleton.getBoneByName(name);
+        entry.rig = {
+          head: bone('Head'), spine: bone('Spine'),
+          left: bone('LeftArm'), right: bone('RightArm'),
+          character, near: false, wave: 0, sip: 0, nextSip: 4 + Math.random() * 5, turn: 0,
+        };
+      }
+      root.remove(body);
+      root.add(model);
+      entry.waveArm = null;
+    }).catch(error => console.warn(`Keeping the original ${v.name}`, error));
   }
 
   // ---------------------------------------------------------------------------
@@ -1008,6 +1046,15 @@ export function createVillageWorld({ canvas, store, audio }) {
     targetPitch: WORLD_CONFIG.spawn.pitch,
     bobTime: 0,
   };
+
+  const preview = villagerEntries.get(window.location.hash.slice(1));
+  if (preview) {
+    const distance = 3.65;
+    player.x = preview.position.x + Math.sin(preview.baseYaw) * distance;
+    player.z = preview.position.z + Math.cos(preview.baseYaw) * distance;
+    player.yaw = player.targetYaw = preview.baseYaw;
+    player.pitch = player.targetPitch = -0.16;
+  }
 
   const keys = new Set();
   const joystickInput = { x: 0, y: 0 };
@@ -1309,14 +1356,13 @@ export function createVillageWorld({ canvas, store, audio }) {
     if (!ross) return null;
     const dist = Math.hypot(ross.position.x - player.x, ross.position.z - player.z);
     if (dist > WORLD_CONFIG.villagerInteractRange + 1.2) return null;
-    if (batSwingTimer > 0.12) return null;
+    if (batSwingTimer > 0.12 || ross.hitTimer > 0) return null;
 
     batSwingTimer = BAT_SWING_DURATION;
     batPivot.visible = true;
-    ross.hitTimer = 2.4;
-    if (ross.dizzyStars) {
-      ross.dizzyStars.visible = true;
-    }
+    ross.hitTimer = ROSS_FALL_SECONDS;
+    // Face the bat, so the player sees him topple over.
+    ross.fallYaw = Math.atan2(player.x - ross.position.x, player.z - ross.position.z);
 
     // Face Ross slightly and burst golden comic stars at his head
     const dx = ross.position.x - player.x;
@@ -1354,6 +1400,50 @@ export function createVillageWorld({ canvas, store, audio }) {
   let rafId = null;
   let lastTime = performance.now();
   let elapsed = 0;
+
+  // Wave once when the player walks up in front, sip now and then, and flail while falling.
+  function animateRig(entry, dist, t, dt, phase) {
+    const { rig } = entry;
+    const style = VILLAGER_STYLE[rig.character];
+    const talking = store.getState().activeVillagerId === entry.config.id;
+    const angle = Math.atan2(player.x - entry.position.x, player.z - entry.position.z) - entry.baseYaw;
+    const yaw = Math.atan2(Math.sin(angle), Math.cos(angle));
+    const standing = entry.hitTimer === 0;
+    const attention = standing && Math.abs(yaw) < 1.55 ? 1 - THREE.MathUtils.smoothstep(dist, 4, 8.5) : 0;
+    const near = (phase === PHASES.EXPLORING || talking) && attention > (rig.near ? 0.3 : 0.65);
+    if (near && !rig.near && rig.wave === 0) rig.wave = Number.EPSILON;
+    rig.near = near;
+    if (rig.wave > 0) rig.wave = rig.wave + dt / WAVE_SECONDS >= 1 ? 0 : rig.wave + dt / WAVE_SECONDS;
+
+    if (style.sip) {
+      rig.nextSip -= dt;
+      if (rig.nextSip <= 0 && rig.sip === 0 && rig.wave === 0) {
+        rig.sip = Number.EPSILON;
+        rig.nextSip = SIP_SECONDS + 5 + Math.random() * 6;
+      }
+      if (rig.sip > 0) rig.sip = rig.sip + dt / SIP_SECONDS >= 1 ? 0 : rig.sip + dt / SIP_SECONDS;
+    }
+
+    const turn = THREE.MathUtils.clamp(yaw, -0.48, 0.48) * attention;
+    rig.turn = THREE.MathUtils.damp(rig.turn, turn, 5, dt);
+    const fall = standing ? 0 : 1 - entry.hitTimer / ROSS_FALL_SECONDS;
+    poseVillager(rig, { t, wave: rig.wave, sip: rig.sip, fall, turn: rig.turn, talking });
+  }
+
+  const ease01 = x => x * x * (3 - 2 * x);
+
+  // Ross's bat reaction: stagger, topple over sideways, bounce, lie dizzy, get back up.
+  // Returns how far he has tipped, from 0 (standing) to 1 (lying on his side).
+  function rossTip(progress) {
+    if (progress < 0.08) return 0.12 * ease01(progress / 0.08);
+    if (progress < 0.28) {
+      const k = (progress - 0.08) / 0.2;
+      return 0.12 + 0.88 * k * k;
+    }
+    if (progress < 0.4) return 1 - 0.09 * Math.sin(Math.PI * (progress - 0.28) / 0.12);
+    if (progress < 0.74) return 1;
+    return 1 - ease01((progress - 0.74) / 0.26);
+  }
 
   function animate(now) {
     rafId = window.requestAnimationFrame(animate);
@@ -1486,24 +1576,33 @@ export function createVillageWorld({ canvas, store, audio }) {
 
       if (entry.hitTimer > 0) {
         entry.hitTimer = Math.max(0, entry.hitTimer - dt);
-        const progress = 1 - entry.hitTimer / 2.4;
-        const recoil = Math.sin(Math.min(progress * 4.5, 1) * Math.PI) * 0.55;
-        const wobble = Math.sin(elapsed * 20) * 0.14 * (1 - progress);
-        entry.root.rotation.x = -recoil;
-        entry.root.rotation.z = wobble;
-        entry.root.rotation.y = entry.baseYaw + Math.sin(progress * Math.PI * 2) * 1.8 * (1 - progress);
-        entry.root.position.y = Math.abs(Math.sin(progress * Math.PI * 3)) * 0.16 * (1 - progress);
+        const progress = 1 - entry.hitTimer / ROSS_FALL_SECONDS;
+        const tip = rossTip(progress);
+        // Turn to face the bat on impact and back to the house while getting up.
+        const facing = progress < 0.08 ? ease01(progress / 0.08) : progress > 0.74 ? 1 - ease01((progress - 0.74) / 0.26) : 1;
+        const toward = Math.atan2(Math.sin(entry.fallYaw - entry.baseYaw), Math.cos(entry.fallYaw - entry.baseYaw));
+        entry.root.rotation.y = entry.baseYaw + toward * facing;
+        // The bat swings right to left, so he topples over onto his right side, the player's left.
+        entry.root.rotation.z = tip * Math.PI / 2;
+        entry.root.rotation.x = progress > 0.4 && progress < 0.74 ? Math.sin(elapsed * 9) * 0.05 : 0;
+        // Raise him as he tips so the side of his big head stays above the snow.
+        entry.root.position.y = Math.sin(tip * Math.PI / 2) * 0.55;
+        entry.beacon.visible = false;
         if (entry.dizzyStars) {
-          entry.dizzyStars.visible = true;
+          entry.root.updateMatrixWorld();
+          const head = entry.root.localToWorld(new THREE.Vector3(0, VILLAGER_HEIGHT * 0.78, 0));
+          entry.dizzyStars.position.set(head.x, head.y + 0.35, head.z);
           entry.dizzyStars.rotation.y = elapsed * 5.2;
+          entry.dizzyStars.visible = progress > 0.06;
         }
         if (entry.hitTimer === 0) {
           entry.root.rotation.set(0, entry.baseYaw, 0);
           entry.root.position.y = 0;
+          entry.beacon.visible = true;
           if (entry.dizzyStars) entry.dizzyStars.visible = false;
         }
       } else {
-        entry.root.position.y = Math.sin(t * 2.2) * 0.025;
+        entry.root.position.y = entry.rig ? 0 : Math.sin(t * 2.2) * 0.025;
         entry.root.rotation.x = 0;
         entry.root.rotation.z = 0;
         entry.root.rotation.y = entry.baseYaw;
@@ -1511,7 +1610,12 @@ export function createVillageWorld({ canvas, store, audio }) {
 
       const dist = Math.hypot(entry.position.x - player.x, entry.position.z - player.z);
       const isNear = dist < 8.5;
+      if (entry.rig) {
+        animateRig(entry, dist, t, dt, phase);
+        continue;
+      }
       const arm = entry.waveArm;
+      if (!arm) continue;
       const targetWave = isNear
         ? arm.userData.side * (2.4 + Math.sin(elapsed * 6.5) * 0.3)
         : arm.userData.restZ;
@@ -1635,6 +1739,10 @@ export function createVillageWorld({ canvas, store, audio }) {
         name: v.config.name,
         x: Number(v.position.x.toFixed(2)),
         z: Number(v.position.z.toFixed(2)),
+        rigged: Boolean(v.rig),
+        wave: v.rig ? Number(v.rig.wave.toFixed(2)) : null,
+        sip: v.rig ? Number(v.rig.sip.toFixed(2)) : null,
+        fallen: v.hitTimer > 0,
       })),
     getGifts: () =>
       Array.from(giftEntries.values()).map((g) => ({
