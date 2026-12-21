@@ -50,6 +50,16 @@ const RIGS = {
 
 const BODY = 0, LEFT = 3, RIGHT = 4;
 
+const COLOR_SIZE = 1024, DETAIL_SIZE = 512;
+
+// Re-encode a PNG or JPEG texture as a JPEG no wider than size pixels.
+function shrinkImage(bytes, size) {
+  const folder = mkdtempSync(join(tmpdir(), 'rig-'));
+  writeFileSync(join(folder, 'in'), bytes);
+  execFileSync('sips', ['-Z', String(size), '-s', 'format', 'jpeg', '-s', 'formatOptions', '88', join(folder, 'in'), '--out', join(folder, 'out.jpg')], { stdio: 'ignore' });
+  return readFileSync(join(folder, 'out.jpg'));
+}
+
 // Decode the base color texture into a top-down 24-bit bitmap and return a sampler for a UV.
 function textureSampler(jpeg) {
   const folder = mkdtempSync(join(tmpdir(), 'rig-'));
@@ -233,13 +243,23 @@ function rig(name, config) {
     }
   }
 
-  // Keep the texture images, which sit before the geometry, and replace everything else.
+  // Keep the texture images, which sit before the geometry, and replace everything else. Each image
+  // is shrunk to a JPEG first: eighteen 2048-pixel maps unpack to about 380 MB on the GPU, which makes
+  // Safari on an iPhone kill the tab. The color map keeps 1024 pixels and the detail maps 512.
+  const material = doc.materials[primitive.material];
+  const colorSource = doc.textures[material.pbrMetallicRoughness.baseColorTexture.index].source;
   const imageViews = new Set(doc.images.map(image => image.bufferView));
   const keptViews = doc.bufferViews.filter((_, i) => imageViews.has(i));
+  const shrunk = new Map(doc.images.map((image, i) => {
+    const view = doc.bufferViews[image.bufferView];
+    const size = i === colorSource ? COLOR_SIZE : DETAIL_SIZE;
+    image.mimeType = 'image/jpeg';
+    return [view, shrinkImage(binary.subarray(view.byteOffset, view.byteOffset + view.byteLength), size)];
+  }));
   const chunks = [];
   let length = 0;
   const views = keptViews.map(view => {
-    const bytes = binary.subarray(view.byteOffset, view.byteOffset + view.byteLength);
+    const bytes = shrunk.get(view);
     const placed = { buffer: 0, byteOffset: length, byteLength: bytes.length };
     chunks.push(bytes, Buffer.alloc((4 - bytes.length % 4) % 4));
     length += Math.ceil(bytes.length / 4) * 4;
