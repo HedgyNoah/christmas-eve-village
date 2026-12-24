@@ -1,4 +1,4 @@
-import { GIFTS, PICK_FORM_KEY, HOUSES_AND_VILLAGERS } from './config.js';
+import { GIFTS, PICK_FORM, HOUSES_AND_VILLAGERS } from './config.js';
 import { PHASES, nextGift } from './state.js';
 
 const VILLAGER_MAP = new Map(
@@ -19,8 +19,7 @@ const DOOR_MESSAGES = [
   'Welcome to the Christmas Eve Village.',
 ];
 
-// Emailed picks are stored apart from shared ones, because only an emailed pick is known to arrive.
-const PICK_KEY = PICK_FORM_KEY ? 'village-dinner-emailed' : 'village-dinner-pick';
+const PICK_KEY = 'village-dinner-sent';
 
 function loadPick() {
   try {
@@ -38,25 +37,18 @@ function savePick(pick) {
   }
 }
 
-// Emails the message through the form service. Returns what happened.
-async function emailPick(message) {
+// Fills in the Google Form. Google hides its reply from other sites, so 'sent' means it was reached.
+async function submitPick(pick) {
   try {
-    const response = await fetch('https://api.web3forms.com/submit', {
+    await fetch(PICK_FORM.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        access_key: PICK_FORM_KEY,
-        subject: 'Dinner date picked',
-        from_name: 'Christmas Eve Village',
-        message,
-      }),
+      mode: 'no-cors',
+      body: new URLSearchParams({ [PICK_FORM.field]: pick }),
       signal: AbortSignal.timeout(15000),
     });
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(`The form answered ${response.status}`);
-    return 'emailed';
+    return 'sent';
   } catch (error) {
-    console.warn('Could not email the dinner pick.', error);
+    console.warn('Could not send the dinner pick.', error);
     return 'unsent';
   }
 }
@@ -133,7 +125,7 @@ export function createUI({ store, world, audio }) {
   let guideRafId = null;
 
   let dinnerPick = loadPick();
-  let dinnerOutcome = dinnerPick && PICK_FORM_KEY ? 'emailed' : undefined;
+  let dinnerOutcome = dinnerPick ? 'sent' : undefined;
 
   let doorFinishTimer = null;
   let hintHideTimer = null;
@@ -246,26 +238,31 @@ export function createUI({ store, world, audio }) {
     }
     const status = {
       sending: 'Sending your pick to me...',
-      emailed: `You picked ${pick}. I got your answer!`,
+      sent: `You picked ${pick}. Your answer is on its way to me!`,
       unsent: 'That did not send. Tap the button below to send it to me.',
       copied: 'Your answer is copied. Paste it in our chat to send it to me.',
       failed: `Please text me your pick: ${pick}`,
     }[outcome];
     setText(giftChoiceStatus, pick && (status ?? `You picked ${pick}. Send it to me so I know.`));
-    giftChoiceShare.hidden = !pick || outcome === 'sending' || outcome === 'emailed';
+    giftChoiceShare.hidden = !pick || outcome === 'sending' || outcome === 'sent';
   }
 
-  async function sendDinner(gift, send) {
-    const pick = dinnerPick;
-    dinnerOutcome = send === emailPick ? 'sending' : undefined;
+  async function sendDinner(gift, pick) {
+    dinnerPick = pick;
+    dinnerOutcome = 'sending';
     renderDinner(gift, dinnerOutcome);
-    dinnerOutcome = await send(gift.choiceMessage.replace('{choice}', pick));
-    if (dinnerOutcome === 'emailed') savePick(pick);
+    dinnerOutcome = await submitPick(pick);
+    if (dinnerOutcome === 'sent') savePick(pick);
+    if (store.getState().activeGiftId === gift.id) renderDinner(gift, dinnerOutcome);
+  }
+
+  async function shareDinner(gift) {
+    dinnerOutcome = await sharePick(gift.choiceMessage.replace('{choice}', dinnerPick));
     if (store.getState().activeGiftId === gift.id) renderDinner(gift, dinnerOutcome);
   }
 
   giftChoiceShare.addEventListener('click', () => {
-    sendDinner(GIFT_MAP.get(store.getState().activeGiftId), sharePick);
+    shareDinner(GIFT_MAP.get(store.getState().activeGiftId));
   });
 
   function renderGift(gift) {
@@ -283,11 +280,7 @@ export function createUI({ store, world, audio }) {
         button.type = 'button';
         button.className = 'gift-choice';
         button.textContent = choice;
-        button.addEventListener('click', () => {
-          dinnerPick = choice;
-          if (!PICK_FORM_KEY) savePick(choice);
-          sendDinner(gift, PICK_FORM_KEY ? emailPick : sharePick);
-        });
+        button.addEventListener('click', () => sendDinner(gift, choice));
         return button;
       })
     );

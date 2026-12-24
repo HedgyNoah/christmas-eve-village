@@ -172,18 +172,20 @@ export const HOUSES_AND_VILLAGERS = [
 ];
 
 /**
- * Web3Forms access key. With a key, tapping a dinner date emails the pick to the address the key
- * belongs to. Without one, it opens the phone's share sheet. The key is safe to publish: it only
- * allows sending mail to that address, which stays hidden.
+ * The Google Form that collects the dinner pick. The `choices` in GIFTS must match the options in
+ * the form letter for letter, or Google drops the answer without an error the page can see.
  */
-export const PICK_FORM_KEY = '';
+export const PICK_FORM = {
+  url: 'https://docs.google.com/forms/d/e/1FAIpQLSfy2c522tNH8rlO2MGtlMXv0JE1HlITR8p1tdEwsle55bLl-g/formResponse',
+  field: 'entry.1681519539',
+};
 
 /**
  * Five gift boxes around the central Christmas tree, in the order they should be opened.
  * The order starts on the left of the entrance and goes around the tree.
  * Each `angle` points at one house, and the gift's bow faces that house.
  *
- * A note shows `noteBody`, then `choices` (date buttons that send `choiceMessage`), then `noteAfter`, then `link`
+ * A note shows `noteBody`, then `choices` (date buttons, with `choiceMessage` to share if sending fails), then `noteAfter`, then `link`
  * (a button that opens a new tab). Leave out the parts a gift does not need.
  */
 export const GIFTS = [
