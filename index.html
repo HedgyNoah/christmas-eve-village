@@ -114,6 +114,13 @@
         Walk with WASD / Joystick · Drag to look · Tap villagers &amp; gifts
       </div>
 
+      <div id="gift-guide" class="gift-guide">
+        <svg id="gift-guide-arrow" class="gift-guide-arrow" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2 21 13h-5.5v9h-7v-9H3z" />
+        </svg>
+        <span id="gift-guide-text" role="status"></span>
+      </div>
+
       <div id="ross-hit-toast" class="ross-hit-toast" role="status" aria-live="polite"></div>
 
       <div class="nearby-actions-bar">
@@ -179,8 +186,14 @@
           <p id="gift-tag" class="gift-tag"></p>
           <h2 id="gift-title" class="gift-title"></h2>
           <p id="gift-body" class="gift-body"></p>
-          <p id="gift-footer" class="gift-footer"></p>
-          <button id="btn-gift-close" class="btn-primary" type="button">
+          <div id="gift-choices" class="gift-choices"></div>
+          <p id="gift-choice-status" class="gift-choice-status" role="status"></p>
+          <button id="gift-choice-share" class="btn-primary gift-choice-share" type="button">
+            Send me your pick
+          </button>
+          <p id="gift-after" class="gift-body"></p>
+          <a id="gift-link" class="btn-primary gift-link" target="_blank" rel="noopener"></a>
+          <button id="btn-gift-close" class="btn-secondary" type="button">
             Close &amp; Keep Exploring
           </button>
         </div>

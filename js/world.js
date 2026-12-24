@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { WORLD_CONFIG, HOUSES_AND_VILLAGERS, GIFTS } from './config.js';
-import { PHASES } from './state.js';
+import { PHASES, nextGift } from './state.js';
 import { createBackdrop } from './backdrop.js';
 import { HOUSE_BUILDERS, bow } from './clay/houses.js';
 import { buildTree, buildLamp, buildCouch, buildPine, buildArch } from './clay/props.js';
@@ -714,7 +714,7 @@ export function createVillageWorld({ canvas, store, audio }) {
         ringMat,
         position: new THREE.Vector3(x, 0.45, z),
         openProgress: 0,
-        isOpened: false,
+        isOpened: store.getState().openedGiftIds.has(gift.id),
       });
     }
   }
@@ -973,6 +973,23 @@ export function createVillageWorld({ canvas, store, audio }) {
   targetRing.position.y = 0.08;
   targetRing.visible = false;
   scene.add(targetRing);
+
+  // Arrow that bounces over the next gift to open. It draws over the tree so it shows from any side.
+  const guideArrow = new THREE.Group();
+  const guideArrowMat = new THREE.MeshBasicMaterial({
+    color: 0xffd35c,
+    depthTest: false,
+    transparent: true,
+  });
+  const guideArrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.5, 20), guideArrowMat);
+  guideArrowHead.rotation.x = Math.PI;
+  guideArrowHead.position.y = 0.25;
+  const guideArrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.5, 16), guideArrowMat);
+  guideArrowShaft.position.y = 0.72;
+  guideArrow.add(guideArrowHead, guideArrowShaft);
+  guideArrow.traverse((part) => { part.renderOrder = 10; });
+  guideArrow.visible = false;
+  scene.add(guideArrow);
 
   // ---------------------------------------------------------------------------
   // Iconic Central Perk Orange Couch & Coffee Table in the Square
@@ -1394,6 +1411,27 @@ export function createVillageWorld({ canvas, store, audio }) {
     lookLerpActive = true;
   }
 
+  // Where to walk to reach the next gift, as a clockwise turn from straight ahead, in radians.
+  function getGuideAngle() {
+    const gift = nextGift(store.getState());
+    if (!gift) return 0;
+    let { x, z } = giftEntries.get(gift.id).position;
+
+    // When the tree blocks the straight line, aim at a point partway around it instead.
+    const dx = x - player.x;
+    const dz = z - player.z;
+    const along = THREE.MathUtils.clamp(-(player.x * dx + player.z * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    const clearance = Math.hypot(player.x + dx * along, player.z + dz * along);
+    if (clearance < WORLD_CONFIG.treeCollisionRadius) {
+      const from = Math.atan2(player.x, player.z);
+      const around = Math.atan2(Math.sin(gift.angle - from), Math.cos(gift.angle - from));
+      const waypoint = from + Math.sign(around) * Math.min(Math.abs(around), 0.9);
+      x = Math.sin(waypoint) * 6;
+      z = Math.cos(waypoint) * 6;
+    }
+    return player.yaw - Math.atan2(player.x - x, player.z - z);
+  }
+
   // ---------------------------------------------------------------------------
   // Main Render & Animation Loop
   // ---------------------------------------------------------------------------
@@ -1688,6 +1726,14 @@ export function createVillageWorld({ canvas, store, audio }) {
       targetRing.scale.setScalar(pulse);
     }
 
+    // 8b. Bounce the guide arrow over the next gift
+    const guideGift = nextGift(store.getState());
+    guideArrow.visible = Boolean(guideGift);
+    if (guideGift) {
+      const { x, z } = giftEntries.get(guideGift.id).position;
+      guideArrow.position.set(x, 1.55 + Math.abs(Math.sin(elapsed * 2.8)) * 0.35, z);
+    }
+
     // 9. Animate Milky Way, shooting stars, Santa sleigh flyby & living valley backdrop
     backdrop.update(dt, elapsed);
 
@@ -1763,6 +1809,7 @@ export function createVillageWorld({ canvas, store, audio }) {
       joystickInput.y = y;
     },
     focusTree,
+    getGuideAngle,
     hitRoss,
     interactWith(target) {
       if (!target) return;

@@ -1,5 +1,5 @@
 import { GIFTS, HOUSES_AND_VILLAGERS } from './config.js';
-import { PHASES } from './state.js';
+import { PHASES, nextGift } from './state.js';
 
 const VILLAGER_MAP = new Map(
   HOUSES_AND_VILLAGERS.flatMap((h) =>
@@ -18,6 +18,42 @@ const DOOR_MESSAGES = [
   'Knock 2 of 3. The latch begins to turn.',
   'Welcome to the Christmas Eve Village.',
 ];
+
+const PICK_KEY = 'village-dinner-pick';
+
+function loadPick() {
+  try {
+    return localStorage.getItem(PICK_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function savePick(pick) {
+  try {
+    localStorage.setItem(PICK_KEY, pick);
+  } catch {
+    // Storage is blocked, so the pick only shows until a reload.
+  }
+}
+
+// Opens the phone's share sheet, or copies the message where there is none. Returns what happened.
+async function sharePick(message) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ text: message });
+      return 'shared';
+    } catch (error) {
+      if (error.name === 'AbortError') return 'closed';
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(message);
+    return 'copied';
+  } catch {
+    return 'failed';
+  }
+}
 
 export function createUI({ store, world, audio }) {
   // Door overlay elements
@@ -59,8 +95,20 @@ export function createUI({ store, world, audio }) {
   const giftTag = document.getElementById('gift-tag');
   const giftTitle = document.getElementById('gift-title');
   const giftBody = document.getElementById('gift-body');
-  const giftFooter = document.getElementById('gift-footer');
+  const giftChoices = document.getElementById('gift-choices');
+  const giftChoiceStatus = document.getElementById('gift-choice-status');
+  const giftChoiceShare = document.getElementById('gift-choice-share');
+  const giftAfter = document.getElementById('gift-after');
+  const giftLink = document.getElementById('gift-link');
   const btnGiftClose = document.getElementById('btn-gift-close');
+
+  // Guide to the next gift
+  const giftGuide = document.getElementById('gift-guide');
+  const giftGuideArrow = document.getElementById('gift-guide-arrow');
+  const giftGuideText = document.getElementById('gift-guide-text');
+  let guideRafId = null;
+
+  let dinnerPick = loadPick();
 
   let doorFinishTimer = null;
   let hintHideTimer = null;
@@ -156,6 +204,92 @@ export function createUI({ store, world, audio }) {
       store.dispatch({ type: 'CLOSE_OVERLAY' });
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Gift Note Contents
+  // ---------------------------------------------------------------------------
+  function setText(element, text) {
+    element.textContent = text ?? '';
+    element.hidden = !text;
+  }
+
+  function renderDinner(gift, outcome) {
+    const pick = gift.choices ? dinnerPick : null;
+    for (const button of giftChoices.children) {
+      button.setAttribute('aria-pressed', String(button.textContent === pick));
+    }
+    const status = {
+      copied: 'Your answer is copied. Paste it in our chat to send it to me.',
+      failed: `Please text me your pick: ${pick}`,
+    }[outcome];
+    setText(giftChoiceStatus, pick && (status ?? `You picked ${pick}. Send it to me so I know.`));
+    giftChoiceShare.hidden = !pick;
+  }
+
+  async function shareDinner(gift) {
+    renderDinner(gift);
+    const outcome = await sharePick(gift.choiceMessage.replace('{choice}', dinnerPick));
+    if (store.getState().activeGiftId === gift.id) renderDinner(gift, outcome);
+  }
+
+  giftChoiceShare.addEventListener('click', () => {
+    shareDinner(GIFT_MAP.get(store.getState().activeGiftId));
+  });
+
+  function renderGift(gift) {
+    giftRibbonAccent.style.backgroundColor = gift.accentHex;
+    giftCard.style.setProperty('--gift-accent', gift.accentHex);
+    giftTag.textContent = gift.noteTag;
+    giftTitle.textContent = gift.noteTitle;
+    setText(giftBody, gift.noteBody);
+    setText(giftAfter, gift.noteAfter);
+
+    giftChoices.hidden = !gift.choices;
+    giftChoices.replaceChildren(
+      ...(gift.choices ?? []).map((choice) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'gift-choice';
+        button.textContent = choice;
+        button.addEventListener('click', () => {
+          dinnerPick = choice;
+          savePick(choice);
+          shareDinner(gift);
+        });
+        return button;
+      })
+    );
+    renderDinner(gift);
+
+    giftLink.hidden = !gift.link;
+    if (gift.link) {
+      giftLink.textContent = gift.link.label;
+      giftLink.href = gift.link.url;
+    }
+    giftCard.scrollTop = 0;
+  }
+
+  function renderGuide(state) {
+    const gift = nextGift(state);
+    const show = state.phase === PHASES.EXPLORING && Boolean(gift);
+    giftGuide.classList.toggle('is-visible', show);
+    if (show) {
+      const text =
+        gift === GIFTS[0]
+          ? `Start on the left. Open ${gift.label} first`
+          : `Next, go around the tree to ${gift.label}`;
+      if (giftGuideText.textContent !== text) giftGuideText.textContent = text;
+      if (guideRafId === null) turnGuideArrow();
+    } else if (guideRafId !== null) {
+      window.cancelAnimationFrame(guideRafId);
+      guideRafId = null;
+    }
+  }
+
+  function turnGuideArrow() {
+    giftGuideArrow.style.transform = `rotate(${world.getGuideAngle()}rad)`;
+    guideRafId = window.requestAnimationFrame(turnGuideArrow);
+  }
 
   // Keyboard Escape closes active overlay
   window.addEventListener('keydown', (e) => {
@@ -321,19 +455,14 @@ export function createUI({ store, world, audio }) {
     giftOverlay.classList.toggle('is-open', isGiftOpen);
     giftOverlay.setAttribute('aria-hidden', String(!isGiftOpen));
     if (isGiftOpen) {
-      const gift = GIFT_MAP.get(state.activeGiftId);
-      if (gift) {
-        giftRibbonAccent.style.backgroundColor = gift.accentHex;
-        giftCard.style.setProperty('--gift-accent', gift.accentHex);
-        giftTag.textContent = gift.noteTag;
-        giftTitle.textContent = gift.noteTitle;
-        giftBody.textContent = gift.noteBody;
-        giftFooter.textContent = gift.noteFooter;
-      }
       if (event?.type === 'OPEN_GIFT') {
+        renderGift(GIFT_MAP.get(state.activeGiftId));
         audio.playGiftOpen();
       }
     }
+
+    // 5. Guide to the next gift
+    renderGuide(state);
 
     // Reset joystick if leaving EXPLORING phase
     if (state.phase !== PHASES.EXPLORING && joyPointerId !== null) {
@@ -347,6 +476,7 @@ export function createUI({ store, world, audio }) {
   return {
     dispose() {
       unsubscribe();
+      if (guideRafId !== null) window.cancelAnimationFrame(guideRafId);
       if (doorFinishTimer) window.clearTimeout(doorFinishTimer);
       if (hintHideTimer) window.clearTimeout(hintHideTimer);
       if (rossToastTimer) window.clearTimeout(rossToastTimer);

@@ -172,89 +172,84 @@ export const HOUSES_AND_VILLAGERS = [
 ];
 
 /**
- * Five gift boxes arranged around the base of the central Christmas tree.
+ * Five gift boxes around the central Christmas tree, in the order they should be opened.
+ * The order starts on the left of the entrance and goes around the tree.
  * Each `angle` points at one house, and the gift's bow faces that house.
- * Replace `noteTitle`, `noteTag`, `noteBody`, and `noteFooter` with your own messages anytime.
+ *
+ * A note shows `noteBody`, then `choices` (date buttons that share `choiceMessage`), then `noteAfter`, then `link`
+ * (a button that opens a new tab). Leave out the parts a gift does not need.
  */
 export const GIFTS = [
   {
-    id: 'gift-ruby',
-    label: 'Crimson Ribbon Gift',
-    boxColor: 0xb82934,
-    ribbonColor: 0xf3ca62,
-    accentHex: '#c4313d',
-    size: { w: 0.92, h: 0.72, d: 0.92 },
-    angle: Math.PI, // faces Ross
-    radius: 3.55,
-    noteTag: 'The One With Gift I',
-    noteTitle: 'A Note Under the Tree',
-    noteBody:
-      'Placeholder note 1. Write your opening Christmas Eve message here. Thank them for stepping through the purple doors into this snowy village.',
-    noteFooter: 'Draft note. Edit this message in js/config.js.',
-    isPlaceholder: true,
-  },
-  {
-    id: 'gift-emerald',
-    label: 'Central Perk Green Gift',
-    boxColor: 0x1f6f54,
-    ribbonColor: 0xf5d67b,
-    accentHex: '#237a5c',
-    size: { w: 0.86, h: 0.82, d: 0.86 },
-    angle: Math.atan2(12.2, 10.6), // faces Central Perk
-    radius: 3.65,
-    noteTag: 'The One With Gift II',
-    noteTitle: 'Favorite Moments Together',
-    noteBody:
-      'Placeholder note 2. Reserve this card for a favorite memory from this year, like a late-night laugh or a quiet coffee together.',
-    noteFooter: 'Draft note. Edit this message in js/config.js.',
-    isPlaceholder: true,
-  },
-  {
-    id: 'gift-sapphire',
-    label: 'Midnight Blue Gift',
-    boxColor: 0x264c82,
-    ribbonColor: 0xe9eef5,
-    accentHex: '#2f5c9c',
-    size: { w: 1.0, h: 0.66, d: 0.84 },
-    angle: Math.atan2(16.0, -6.4), // faces Phoebe
-    radius: 3.7,
-    noteTag: 'The One With Gift III',
-    noteTitle: 'Under the Christmas Lights',
-    noteBody:
-      'Placeholder note 3. Add a wish for the year ahead. Keep it short, warm, and personal.',
-    noteFooter: 'Draft note. Edit this message in js/config.js.',
-    isPlaceholder: true,
-  },
-  {
-    id: 'gift-gold',
-    label: 'Yellow Frame Gold Gift',
-    boxColor: 0xd49b35,
-    ribbonColor: 0x9e232e,
-    accentHex: '#c78c24',
-    size: { w: 0.82, h: 0.78, d: 0.82 },
-    angle: Math.atan2(-16.0, -6.4), // faces Apartment 19
-    radius: 3.65,
-    noteTag: 'The One With Gift IV',
-    noteTitle: 'A Little Thank You',
-    noteBody:
-      'Placeholder note 4. Use this note to tell them one specific thing you appreciate about having them in your life.',
-    noteFooter: 'Draft note. Edit this message in js/config.js.',
-    isPlaceholder: true,
-  },
-  {
     id: 'gift-purple',
-    label: 'Apartment 20 Purple Gift',
+    label: 'Present 1',
     boxColor: 0x7b5c9e,
     ribbonColor: 0xf5d167,
     accentHex: '#7b5c9e',
     size: { w: 0.94, h: 0.74, d: 0.88 },
     angle: Math.atan2(-12.2, 10.6), // faces Apartment 20
     radius: 3.6,
-    noteTag: 'The One With Gift V',
-    noteTitle: 'Save the Best for Last',
+    noteTag: 'The One With Present 1',
+    noteTitle: 'Merry Christmas',
     noteBody:
-      'Placeholder note 5. Tuck a final surprise, plan, or Christmas Eve invitation right here.',
-    noteFooter: 'Draft note. Edit this message in js/config.js.',
-    isPlaceholder: true,
+      'Merry Christmas my dear! Can’t believe this is the second time we can celebrate Christmas together already. I’ve built this small town which is inspired by our favorite tv show Friends please enjoy it.\n\nPS: You can hit Ross as many times as you want here.',
+  },
+  {
+    id: 'gift-gold',
+    label: 'Present 2',
+    boxColor: 0xd49b35,
+    ribbonColor: 0x9e232e,
+    accentHex: '#c78c24',
+    size: { w: 0.82, h: 0.78, d: 0.82 },
+    angle: Math.atan2(-16.0, -6.4), // faces Apartment 19
+    radius: 3.65,
+    noteTag: 'The One With Present 2',
+    noteTitle: 'Look Up at the Sky',
+    noteBody:
+      'You said you wanted to watched Milky Way and shooting stars together but we haven’t got the chance to go and see them ourselves so i’ve built one for us in here, look up in the sky and wait till the shooting stars cross by and make a wish. I know it’s not real but I hope whatever you wish for will come true part is real. Also there’s Santa Claus cause why not.',
+  },
+  {
+    id: 'gift-ruby',
+    label: 'Present 3',
+    boxColor: 0xb82934,
+    ribbonColor: 0xf3ca62,
+    accentHex: '#c4313d',
+    size: { w: 0.92, h: 0.72, d: 0.92 },
+    angle: Math.PI, // faces Ross
+    radius: 3.55,
+    noteTag: 'The One With Present 3',
+    noteTitle: 'Dinner at 4P Âu Cơ',
+    noteBody:
+      'I know you wanted a dinner date at 4P Âu Cơ so here’s a couple options please pick one honey:',
+    choices: ['16:00 25/12 Friday', '16:30 26/12 Saturday', '17:45 27/12 Sunday'],
+    choiceMessage: 'I pick {choice} for our dinner date at 4P Âu Cơ',
+    noteAfter:
+      'Also I prepare 2 little mini games for you to play in the next 2 presents, open them and try them out, I’ve made them specially for you. Don’t worry this is not all, you still have a lot of presents wait for you at home. I hope you have the best Christmas ever and I hope these efforts of mine contribute to it. I love you dear more than I could put into words. Happy Christmas!',
+  },
+  {
+    id: 'gift-sapphire',
+    label: 'Present 4',
+    boxColor: 0x264c82,
+    ribbonColor: 0xe9eef5,
+    accentHex: '#2f5c9c',
+    size: { w: 1.0, h: 0.66, d: 0.84 },
+    angle: Math.atan2(16.0, -6.4), // faces Phoebe
+    radius: 3.7,
+    noteTag: 'The One With Present 4',
+    noteTitle: 'Tidy Nest',
+    link: { label: 'Play Tidy Nest', url: 'https://hedgynoah.github.io/tidy-nest/' },
+  },
+  {
+    id: 'gift-emerald',
+    label: 'Present 5',
+    boxColor: 0x1f6f54,
+    ribbonColor: 0xf5d67b,
+    accentHex: '#237a5c',
+    size: { w: 0.86, h: 0.82, d: 0.86 },
+    angle: Math.atan2(12.2, 10.6), // faces Central Perk
+    radius: 3.65,
+    noteTag: 'The One With Present 5',
+    noteTitle: 'Twinkle Twine',
+    link: { label: 'Play Twinkle Twine', url: 'https://hedgynoah.github.io/twinkle-twine/' },
   },
 ];

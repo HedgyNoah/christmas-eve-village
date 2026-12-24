@@ -1,4 +1,29 @@
-import { WORLD_CONFIG } from './config.js';
+import { WORLD_CONFIG, GIFTS } from './config.js';
+
+// Opened gifts last for the browser tab, because Safari on a phone may reload the village
+// after a game opens in another tab.
+const OPENED_KEY = 'village-opened-gifts';
+
+function loadOpenedGifts() {
+  try {
+    return new Set(JSON.parse(sessionStorage.getItem(OPENED_KEY)) ?? []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveOpenedGifts(ids) {
+  try {
+    sessionStorage.setItem(OPENED_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Storage is blocked, so progress only lasts until a reload.
+  }
+}
+
+/** The first unopened gift in order, or undefined once all are open. */
+export function nextGift(state) {
+  return GIFTS.find((gift) => !state.openedGiftIds.has(gift.id));
+}
 
 export const PHASES = Object.freeze({
   LOCKED_DOOR: 'LOCKED_DOOR',
@@ -20,7 +45,7 @@ export function createStore() {
     maxDoorTaps: WORLD_CONFIG.maxDoorTaps,
     activeVillagerId: null,
     activeGiftId: null,
-    openedGiftIds: new Set(),
+    openedGiftIds: loadOpenedGifts(),
     soundEnabled: true,
     nearbyTarget: null, // { type: 'villager' | 'gift', id: string, label: string } | null
   };
@@ -90,6 +115,7 @@ export function createStore() {
       const nextOpened = new Set(state.openedGiftIds);
       const isFirstOpen = !nextOpened.has(event.giftId);
       nextOpened.add(event.giftId);
+      saveOpenedGifts(nextOpened);
       return update(
         {
           phase: PHASES.GIFT_OPEN,
