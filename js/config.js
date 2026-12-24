@@ -172,11 +172,18 @@ export const HOUSES_AND_VILLAGERS = [
 ];
 
 /**
+ * Web3Forms access key. With a key, tapping a dinner date emails the pick to the address the key
+ * belongs to. Without one, it opens the phone's share sheet. The key is safe to publish: it only
+ * allows sending mail to that address, which stays hidden.
+ */
+export const PICK_FORM_KEY = '';
+
+/**
  * Five gift boxes around the central Christmas tree, in the order they should be opened.
  * The order starts on the left of the entrance and goes around the tree.
  * Each `angle` points at one house, and the gift's bow faces that house.
  *
- * A note shows `noteBody`, then `choices` (date buttons that share `choiceMessage`), then `noteAfter`, then `link`
+ * A note shows `noteBody`, then `choices` (date buttons that send `choiceMessage`), then `noteAfter`, then `link`
  * (a button that opens a new tab). Leave out the parts a gift does not need.
  */
 export const GIFTS = [
@@ -206,7 +213,7 @@ export const GIFTS = [
     noteTag: 'The One With Present 2',
     noteTitle: 'Look Up at the Sky',
     noteBody:
-      'You said you wanted to watched Milky Way and shooting stars together but we haven’t got the chance to go and see them ourselves so i’ve built one for us in here, look up in the sky and wait till the shooting stars cross by and make a wish. I know it’s not real but I hope whatever you wish for will come true part is real. Also there’s Santa Claus cause why not.',
+      'You said you wanted to watch Milky Way and shooting stars together but we haven’t got the chance to go and see them ourselves so i’ve built one for us in here, look up in the sky and wait till the shooting stars cross by and make a wish. I know it’s not real but I hope whatever you wish for will come true part is real. Also there’s Santa Claus cause why not.',
   },
   {
     id: 'gift-ruby',
@@ -224,7 +231,7 @@ export const GIFTS = [
     choices: ['16:00 25/12 Friday', '16:30 26/12 Saturday', '17:45 27/12 Sunday'],
     choiceMessage: 'I pick {choice} for our dinner date at 4P Âu Cơ',
     noteAfter:
-      'Also I prepare 2 little mini games for you to play in the next 2 presents, open them and try them out, I’ve made them specially for you. Don’t worry this is not all, you still have a lot of presents wait for you at home. I hope you have the best Christmas ever and I hope these efforts of mine contribute to it. I love you dear more than I could put into words. Happy Christmas!',
+      'Also I prepare 2 little mini games for you to play in the next 2 presents, open them and try them out, I’ve made them specially for you. Don’t worry this is not all, you still have a lot of presents waiting for you at home. I hope you have the best Christmas ever and I hope these efforts of mine contribute to it. I love you dear more than I could put into words. Happy Christmas!',
   },
   {
     id: 'gift-sapphire',

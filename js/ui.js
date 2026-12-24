@@ -1,4 +1,4 @@
-import { GIFTS, HOUSES_AND_VILLAGERS } from './config.js';
+import { GIFTS, PICK_FORM_KEY, HOUSES_AND_VILLAGERS } from './config.js';
 import { PHASES, nextGift } from './state.js';
 
 const VILLAGER_MAP = new Map(
@@ -19,7 +19,8 @@ const DOOR_MESSAGES = [
   'Welcome to the Christmas Eve Village.',
 ];
 
-const PICK_KEY = 'village-dinner-pick';
+// Emailed picks are stored apart from shared ones, because only an emailed pick is known to arrive.
+const PICK_KEY = PICK_FORM_KEY ? 'village-dinner-emailed' : 'village-dinner-pick';
 
 function loadPick() {
   try {
@@ -34,6 +35,29 @@ function savePick(pick) {
     localStorage.setItem(PICK_KEY, pick);
   } catch {
     // Storage is blocked, so the pick only shows until a reload.
+  }
+}
+
+// Emails the message through the form service. Returns what happened.
+async function emailPick(message) {
+  try {
+    const response = await fetch('https://api.web3forms.com/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        access_key: PICK_FORM_KEY,
+        subject: 'Dinner date picked',
+        from_name: 'Christmas Eve Village',
+        message,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success) throw new Error(`The form answered ${response.status}`);
+    return 'emailed';
+  } catch (error) {
+    console.warn('Could not email the dinner pick.', error);
+    return 'unsent';
   }
 }
 
@@ -109,6 +133,7 @@ export function createUI({ store, world, audio }) {
   let guideRafId = null;
 
   let dinnerPick = loadPick();
+  let dinnerOutcome = dinnerPick && PICK_FORM_KEY ? 'emailed' : undefined;
 
   let doorFinishTimer = null;
   let hintHideTimer = null;
@@ -216,24 +241,31 @@ export function createUI({ store, world, audio }) {
   function renderDinner(gift, outcome) {
     const pick = gift.choices ? dinnerPick : null;
     for (const button of giftChoices.children) {
+      button.disabled = outcome === 'sending';
       button.setAttribute('aria-pressed', String(button.textContent === pick));
     }
     const status = {
+      sending: 'Sending your pick to me...',
+      emailed: `You picked ${pick}. I got your answer!`,
+      unsent: 'That did not send. Tap the button below to send it to me.',
       copied: 'Your answer is copied. Paste it in our chat to send it to me.',
       failed: `Please text me your pick: ${pick}`,
     }[outcome];
     setText(giftChoiceStatus, pick && (status ?? `You picked ${pick}. Send it to me so I know.`));
-    giftChoiceShare.hidden = !pick;
+    giftChoiceShare.hidden = !pick || outcome === 'sending' || outcome === 'emailed';
   }
 
-  async function shareDinner(gift) {
-    renderDinner(gift);
-    const outcome = await sharePick(gift.choiceMessage.replace('{choice}', dinnerPick));
-    if (store.getState().activeGiftId === gift.id) renderDinner(gift, outcome);
+  async function sendDinner(gift, send) {
+    const pick = dinnerPick;
+    dinnerOutcome = send === emailPick ? 'sending' : undefined;
+    renderDinner(gift, dinnerOutcome);
+    dinnerOutcome = await send(gift.choiceMessage.replace('{choice}', pick));
+    if (dinnerOutcome === 'emailed') savePick(pick);
+    if (store.getState().activeGiftId === gift.id) renderDinner(gift, dinnerOutcome);
   }
 
   giftChoiceShare.addEventListener('click', () => {
-    shareDinner(GIFT_MAP.get(store.getState().activeGiftId));
+    sendDinner(GIFT_MAP.get(store.getState().activeGiftId), sharePick);
   });
 
   function renderGift(gift) {
@@ -253,13 +285,13 @@ export function createUI({ store, world, audio }) {
         button.textContent = choice;
         button.addEventListener('click', () => {
           dinnerPick = choice;
-          savePick(choice);
-          shareDinner(gift);
+          if (!PICK_FORM_KEY) savePick(choice);
+          sendDinner(gift, PICK_FORM_KEY ? emailPick : sharePick);
         });
         return button;
       })
     );
-    renderDinner(gift);
+    renderDinner(gift, dinnerOutcome);
 
     giftLink.hidden = !gift.link;
     if (gift.link) {
